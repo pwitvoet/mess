@@ -403,7 +403,7 @@ namespace MESS
                         foreach (var textureName in ParseCommaSeparatedList(s))
                             settings.ObjSkipTextures.Add(textureName.Trim());
                     },
-                    "A comma-separated list of textures. Faces with these textures will be excluded in the output .obj file.")
+                    "A comma-separated list of texture names. Faces with these textures will be excluded in the output .obj file. By default, 'null' and 'skip' textures are skipped. Texture names may include wildcards (*).")
                 .Option(
                     "-objscale",
                     s => settings.ObjScale = ParseDoubleOrFraction(s),

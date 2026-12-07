@@ -32,7 +32,7 @@ namespace MESS.Formats.Obj
             private string TexturePathFormat { get; }
             private string ObjectNameFormat { get; }
 
-            private HashSet<string> SkipTextures { get; } = new();
+            private string? SkipTexturesPattern { get; }
             private string FloatFormat { get; }
             private double Scale { get; }
 
@@ -52,8 +52,8 @@ namespace MESS.Formats.Obj
                 TexturePathFormat = Settings.TexturePathFormat ?? $"{{{Placeholders.TextureName}}}.png";
                 ObjectNameFormat = Settings.ObjectNameFormat ?? GetDefaultObjectNameFormat(Settings.ObjectGrouping);
 
-                foreach (var skipTexture in Settings.SkipTextures)
-                    SkipTextures.Add(skipTexture.ToLowerInvariant());
+                if (Settings.SkipTextures.Any())
+                    SkipTexturesPattern = Macros.Util.CreateWildcardNamesPattern(Settings.SkipTextures.Select(texture => texture.ToLowerInvariant()).ToArray());
 
                 FloatFormat = "r";
                 Scale = Settings.Scale <= 0 ? 1 : Settings.Scale;
@@ -276,7 +276,7 @@ namespace MESS.Formats.Obj
                         .SelectMany(brush => brush.Faces)
                         .Select(face => face.TextureName)
                         .Distinct()
-                        .Where(textureName => !SkipTextures.Contains(textureName.ToLowerInvariant()))
+                        .Where(textureName => !SkipTexture(textureName))
                         .ToArray();
 
                     foreach (var textureName in textureNames)
@@ -377,7 +377,10 @@ namespace MESS.Formats.Obj
                 => brushes.Any(HasVisibleFaces);
 
             private bool SkipFace(Face face)
-                => SkipTextures.Contains(face.TextureName.ToLowerInvariant());
+                => SkipTexture(face.TextureName);
+
+            private bool SkipTexture(string textureName)
+                => SkipTexturesPattern != null && System.Text.RegularExpressions.Regex.IsMatch(textureName.ToLowerInvariant(), SkipTexturesPattern);
 
             private void WriteObjectName(VisGroup? layer = null, Group? group = null, Entity? entity = null, int? entityID = null, int? brushID = null)
             {
