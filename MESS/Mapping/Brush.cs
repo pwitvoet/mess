@@ -16,9 +16,9 @@ namespace MESS.Mapping
         public bool IsHidden { get; set; }
 
 
-        public Brush(IEnumerable<Face> faces)
+        public Brush(IEnumerable<Face> faces, BrushCreationSettings? settings = null)
         {
-            Faces = InitializeFaces(faces.ToArray());
+            Faces = InitializeFaces(faces.ToArray(), settings ?? BrushCreationSettings.Default);
             BoundingBox = BoundingBox.FromPoints(Faces.SelectMany(face => face.Vertices));
         }
 
@@ -52,7 +52,7 @@ namespace MESS.Mapping
 
 
 
-        private static Face[] InitializeFaces(IReadOnlyList<Face> faces)
+        private static Face[] InitializeFaces(IReadOnlyList<Face> faces, BrushCreationSettings settings)
         {
             // Initialize planes:
             foreach (var face in faces)
@@ -69,8 +69,7 @@ namespace MESS.Mapping
                 var axis1 = normal.GetPerpendicularVector().Normalized();
                 var axis2 = normal.CrossProduct(axis1);
 
-                // TODO: Make the radius configurable somewhere?
-                var radius = 100_000.0;
+                var radius = settings.PlaneInitializationRadius;
                 var center = normal * faces[i].Plane.Distance;
                 Polygon3D? polygon = new Polygon3D(new Vector3D[] {
                     center + axis1 * radius + axis2 * radius,
@@ -100,7 +99,12 @@ namespace MESS.Mapping
                     var face = faces[i];
                     face.Vertices.Clear();
                     face.Vertices.AddRange(polygon!.Vertices);
-                    MergeNearbyVertices(face, 1.0 / 64);
+
+                    MergeNearbyVertices(face, settings.VertexMinDistance);
+
+                    if (settings.SnapToGrid)
+                        SnapVerticesToGrid(face, settings.GridSize);
+
                     return face;
                 })
                 .ToArray();
@@ -121,6 +125,20 @@ namespace MESS.Mapping
                         j -= 1;
                     }
                 }
+            }
+        }
+
+        private static void SnapVerticesToGrid(Face face, double gridSize)
+        {
+            var inverseGridSize = 1.0 / gridSize;
+
+            for (int i = 0; i < face.Vertices.Count; i++)
+            {
+                var vertex = face.Vertices[i];
+                face.Vertices[i] = new Vector3D(
+                    Math.Round(vertex.X * inverseGridSize) * gridSize,
+                    Math.Round(vertex.Y * inverseGridSize) * gridSize,
+                    Math.Round(vertex.Z * inverseGridSize) * gridSize);
             }
         }
     }

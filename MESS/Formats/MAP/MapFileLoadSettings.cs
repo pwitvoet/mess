@@ -1,4 +1,6 @@
-﻿namespace MESS.Formats.MAP
+﻿using MESS.Mapping;
+
+namespace MESS.Formats.MAP
 {
     public enum InvalidBrushHandling
     {
@@ -41,6 +43,11 @@
     public class MapFileLoadSettings : FileLoadSettings
     {
         /// <summary>
+        /// Settings for merging and snapping brush vertices, to account for numerical precision issues.
+        /// </summary>
+        public BrushCreationSettings BrushCreationSettings { get; set; }
+
+        /// <summary>
         /// What to do when an invalid brush is encountered.
         /// </summary>
         public InvalidBrushHandling InvalidBrushHandling { get; set; }
@@ -54,6 +61,7 @@
         public MapFileLoadSettings(FileLoadSettings? settings = null)
             : base(settings)
         {
+            BrushCreationSettings = BrushCreationSettings.Default;
         }
     }
 }

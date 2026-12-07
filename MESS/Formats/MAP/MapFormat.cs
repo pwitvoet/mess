@@ -316,7 +316,7 @@ namespace MESS.Formats.MAP
                     else
                         throw new InvalidDataException($"Expected face or end of brush, but found '{line}'.");
                 }
-                return new Brush(faces);
+                return new Brush(faces, Settings.BrushCreationSettings);
             }
 
             private Face ReadFace(string line)
