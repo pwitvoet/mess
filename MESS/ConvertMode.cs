@@ -92,12 +92,12 @@ namespace MESS
                         var outputExtension = Path.GetFileNameWithoutExtension(settings.OutputPath);
                         var outputFilePaths = new Dictionary<string, int>();
 
-                        foreach ((var outputMap, var outputPath) in SplitMap(map, settings.SplitOutput, excludeWorldspawn, Path.GetFileNameWithoutExtension(settings.InputPath), settings.OutputPath))
+                        foreach ((var outputMap, var placeholderData) in SplitMap(map, settings.SplitOutput, excludeWorldspawn, Path.GetFileNameWithoutExtension(settings.InputPath)))
                         {
                             ApplySplitOrigin(outputMap, settings.SplitOutput, settings.SplitOrigin);
 
                             // Ensure that each output map has a unique filename:
-                            var outputFilePath = outputPath;
+                            var outputFilePath = placeholderData.ReplacePlaceholders(settings.OutputPath);
                             var count = 0;
                             if (outputFilePaths.TryGetValue(outputFilePath, out count))
                                 outputFilePath = Path.Combine(Path.GetDirectoryName(outputFilePath) ?? "", $"{Path.GetFileNameWithoutExtension(outputFilePath)} ({count}){Path.GetExtension(outputFilePath)}");
@@ -107,7 +107,7 @@ namespace MESS
                             {
                                 logger.Info($"Saving to '{outputFilePath}'.");
 
-                                var fileSaveSettings = CreateFileSaveSettings(settings);
+                                var fileSaveSettings = CreateFileSaveSettings(settings, placeholderData);
                                 MapFile.Save(outputMap, outputFilePath, fileSaveSettings, logger);
 
                                 logger.Info($"Map saved. Map contains {outputMap.WorldGeometry.Count} brushes and {outputMap.Entities.Count} entities.");
@@ -249,7 +249,7 @@ namespace MESS
                 .Option(
                     "-mtlfilepath",
                     s => settings.ObjMtlFilePath = s,
-                    "The location of the associated .mtl file. By default, it will have the same name as the .obj file.")
+                    "The location of the associated .mtl file. By default, it will have the same name as the .obj file. When using -split, this path can use the same name placeholders as the output file path.")
                 .Option(
                     "-mtltexturepathformat",
                     s => settings.ObjTexturePathFormat = s,
@@ -627,28 +627,41 @@ namespace MESS
         }
 
 
-        private static IEnumerable<(Map, string)> SplitMap(Map map, SplitOutput splitMode, bool excludeWorldspawn, string inputMapName, string outputFilePathFormat)
+        private static IEnumerable<(Map, SplitPlaceholderData)> SplitMap(Map map, SplitOutput splitMode, bool excludeWorldspawn, string inputMapName)
         {
             switch (splitMode)
             {
                 default:
                 case SplitOutput.NoSplit:
-                    yield return (map, GetOutputFilePath(outputFilePathFormat, entity: map.Worldspawn));
+                {
+                    var placeholderData = new SplitPlaceholderData {
+                        MapName = inputMapName,
+                        EntityProperties = map.Properties,
+                    };
+                    yield return (map, placeholderData);
                     break;
+                }
 
                 case SplitOutput.Layer:
                     foreach ((var outputMap, var visGroup) in MapSplitter.SplitByVisGroup(map))
                     {
-                        var outputFilePath = GetOutputFilePath(outputFilePathFormat, layer: visGroup, noLayer: visGroup is null);
-                        yield return (outputMap, outputFilePath);
+                        var placeholderData = new SplitPlaceholderData {
+                            MapName = inputMapName,
+                            LayerName = visGroup?.Name ?? "no_layer",
+                            LayerID = visGroup?.ID.ToString() ?? "no_layer",
+                        };
+                        yield return (outputMap, placeholderData);
                     }
                     break;
 
                 case SplitOutput.Group:
                     foreach ((var outputMap, var group) in MapSplitter.SplitByGroup(map))
                     {
-                        var outputFilePath = GetOutputFilePath(outputFilePathFormat, group: group, noGroup: group is null);
-                        yield return (outputMap, outputFilePath);
+                        var placeholderData = new SplitPlaceholderData {
+                            MapName = inputMapName,
+                            GroupID = group?.ID.ToString() ?? "no_group",
+                        };
+                        yield return (outputMap, placeholderData);
                     }
                     break;
 
@@ -656,43 +669,16 @@ namespace MESS
                     var entityID = 0;
                     foreach ((var outputMap, var entity) in MapSplitter.SplitByEntity(map, excludeWorldspawn))
                     {
-                        var outputFilePath = GetOutputFilePath(outputFilePathFormat, entity: entity, entityID: entityID);
+                        var placeholderData = new SplitPlaceholderData {
+                            MapName = inputMapName,
+                            EntityID = entityID.ToString(),
+                            EntityProperties = entity?.Properties,
+                        };
                         entityID += 1;
 
-                        yield return (outputMap, outputFilePath);
+                        yield return (outputMap, placeholderData);
                     }
                     break;
-            }
-
-
-            string GetOutputFilePath(string outputFilePathFormat, VisGroup? layer = null, Mapping.Group? group = null, Entity? entity = null, int? entityID = null, int? brushID = null, bool noLayer = false, bool noGroup = false)
-            {
-                var mapName = Regex.Replace(outputFilePathFormat, @"\{([^\}]+)\}", match =>
-                {
-                    var placeholder = match.Groups[1].Value;
-                    switch (placeholder)
-                    {
-                        case Placeholders.MapName: return inputMapName;
-                        case Placeholders.LayerName: return layer?.Name ?? (noLayer ? "no_layer" : "");
-                        case Placeholders.LayerId: return layer?.ID.ToString() ?? (noLayer ? "no_layer" : "");
-                        case Placeholders.GroupId: return group?.ID.ToString() ?? (noGroup ? "no_group" : "");
-                        case Placeholders.EntityId: return entityID?.ToString() ?? "";
-                        case Placeholders.BrushId: return brushID?.ToString() ?? "";
-                    }
-
-                    if (placeholder.StartsWith(Placeholders.EntityPropertyPrefix))
-                    {
-                        if (entity is null)
-                            return "";
-
-                        var key = placeholder.Substring(Placeholders.EntityPropertyPrefix.Length);
-                        return entity.Properties.TryGetValue(key, out var value) ? value : "";
-                    }
-
-                    return match.Value;
-                });
-
-                return mapName;
             }
         }
 
@@ -809,7 +795,7 @@ namespace MESS
         }
 
 
-        private static FileSaveSettings CreateFileSaveSettings(ConvertSettings settings)
+        private static FileSaveSettings CreateFileSaveSettings(ConvertSettings settings, SplitPlaceholderData placeholderData)
         {
             var mapFormat = MapFile.GetMapFileFormat(settings.OutputPath);
             switch (mapFormat)
@@ -817,7 +803,7 @@ namespace MESS
                 case MapFileFormat.Map: return CreateMapFileSaveSettings(settings);
                 case MapFileFormat.Rmf: return CreateRmfFileSaveSettings(settings);
                 case MapFileFormat.Jmf: return CreateJmfFileSaveSettings(settings);
-                case MapFileFormat.Obj: return CreateObjFileSaveSettings(settings);
+                case MapFileFormat.Obj: return CreateObjFileSaveSettings(settings, placeholderData);
             }
 
             var fileSaveSettings = new FileSaveSettings();
@@ -854,12 +840,12 @@ namespace MESS
             return fileSaveSettings;
         }
 
-        private static ObjFileSaveSettings CreateObjFileSaveSettings(ConvertSettings settings)
+        private static ObjFileSaveSettings CreateObjFileSaveSettings(ConvertSettings settings, SplitPlaceholderData placeholderData)
         {
             var fileSaveSettings = new ObjFileSaveSettings();
             SetFileSaveSettings(fileSaveSettings, settings);
 
-            if (settings.ObjMtlFilePath != null) fileSaveSettings.MtlFilePath = settings.ObjMtlFilePath;
+            if (settings.ObjMtlFilePath != null) fileSaveSettings.MtlFilePath = placeholderData.ReplacePlaceholders(settings.ObjMtlFilePath);
             if (settings.ObjTexturePathFormat != null) fileSaveSettings.TexturePathFormat = settings.ObjTexturePathFormat;
             if (settings.ObjObjectGrouping != null) fileSaveSettings.ObjectGrouping = settings.ObjObjectGrouping.Value;
             if (settings.ObjObjectNameFormat != null) fileSaveSettings.ObjectNameFormat = settings.ObjObjectNameFormat;
